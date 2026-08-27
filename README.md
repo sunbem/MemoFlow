@@ -21,9 +21,13 @@ Every decision, comment, revision and file is recorded permanently.
 
 ---
 
-## Live deployment
+## Submission links
 
-**<https://memoflow-eta.vercel.app>**
+| Item | Link |
+| --- | --- |
+| Live system | **<https://memoflow-eta.vercel.app>** |
+| Source code ZIP | <https://drive.google.com/file/d/1s5fP-rxA_1xgCWwL3vITHPOEwt1xfkBe/view?usp=sharing> |
+| AI prompt/response history | <https://drive.google.com/file/d/1caeLNVgUCjI5CVPEoaAMTTuaUysPXtoZ/view?usp=sharing> |
 
 ## Demonstration accounts
 

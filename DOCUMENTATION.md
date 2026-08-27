@@ -14,8 +14,8 @@
 | Item | Link |
 | --- | --- |
 | **Live system** | **<https://memoflow-eta.vercel.app>** |
-| **Source code ZIP** | `[Insert ZIP URL]` |
-| **AI prompt/response history** | `[Insert AI history URL]` |
+| **Source code ZIP** | <https://drive.google.com/file/d/1s5fP-rxA_1xgCWwL3vITHPOEwt1xfkBe/view?usp=sharing> |
+| **AI prompt/response history** | <https://drive.google.com/file/d/1caeLNVgUCjI5CVPEoaAMTTuaUysPXtoZ/view?usp=sharing> |
 
 The live system is deployed on Vercel over HTTPS and is publicly reachable with no
 sign-in wall in front of it. Sign in with any demonstration account below.
@@ -48,8 +48,19 @@ All accounts use the password **`Passw0rd!2026`**.
 
 Acme exists to demonstrate tenant isolation (section 28.14 of the specification).
 
+### 27.1 AI prompt and response history
+
+**AI Prompt/Response History URL:** <https://drive.google.com/file/d/1caeLNVgUCjI5CVPEoaAMTTuaUysPXtoZ/view?usp=sharing>
+
+The linked file is a single self-contained HTML document holding the complete, ordered
+interaction with Claude Code: every prompt, every reply, every tool call and its result,
+including the failed commands, type errors and corrections. It is not a summary. Both
+links above are shared publicly and were verified to download without a Google sign-in.
+
 No production secrets appear in this document, in the source archive, or in the AI
-history export.
+history export. Credentials in the interaction history were replaced in place with
+visible `[REDACTED: …]` markers, so the surrounding exchange is preserved and each
+removal is obvious.
 
 ---
 

@@ -189,46 +189,47 @@ single connection string.
 
 ```mermaid
 flowchart TB
-    Browser["Browser<br/>React 19 client components"]
+    Browser["<b>Browser</b><br/>React 19 client components"]
 
-    subgraph Vercel["Vercel — Next.js 16 (HTTPS)"]
-        direction TB
-        RSC["React Server Components<br/>every page renders on the server"]
-        Actions["Server Actions<br/>all mutations"]
-        Routes["Route Handlers<br/>/api/attachments · /api/memos/[id]/pdf<br/>/api/org-logo · /api/logout"]
-
-        subgraph Guards["Authorization layer — every request passes through"]
-            Session["lib/session.ts<br/>cookie → session row → user"]
-            Auth["lib/auth.ts<br/>requireUser / requireOrgAdmin"]
-            Tenant["lib/tenant.ts<br/>injects organizationId<br/>decides memo visibility"]
-        end
-
-        subgraph Domain["Domain logic"]
-            Workflow["lib/workflow.ts<br/>sequential engine"]
-            Delegation["lib/delegation.ts"]
-            Markdown["lib/markdown.ts<br/>escape-first renderer"]
-            PDF["lib/pdf.ts"]
-            Audit["lib/audit.ts"]
-            Notify["lib/notifications.ts"]
-        end
-
-        Prisma["Prisma 7 Client<br/>node-postgres driver adapter"]
+    subgraph Entry["Next.js 16 on Vercel · HTTPS"]
+        direction LR
+        RSC["Server Components<br/><i>every page renders server-side</i>"]
+        Actions["Server Actions<br/><i>all mutations</i>"]
+        Routes["Route Handlers<br/><i>attachments · PDF · logo</i>"]
+        RSC ~~~ Actions ~~~ Routes
     end
 
-    DB[("PostgreSQL — Neon<br/>tenant data · sessions<br/>attachment bytes · audit log")]
+    subgraph Guards["Authorization — every request passes through"]
+        direction LR
+        Session["lib/session.ts<br/>cookie → session → user"]
+        Auth["lib/auth.ts<br/>requireUser / requireOrgAdmin"]
+        Tenant["lib/tenant.ts<br/>injects organizationId"]
+        Session --> Auth --> Tenant
+    end
 
-    Browser -->|"HTTPS · httpOnly session cookie"| RSC
-    Browser -->|"form POST"| Actions
-    Browser -->|"GET"| Routes
+    subgraph Domain["Domain logic"]
+        direction LR
+        Workflow["lib/workflow.ts<br/><i>sequential engine</i>"]
+        Delegation["lib/delegation.ts"]
+        Markdown["lib/markdown.ts<br/><i>escape-first</i>"]
+        Support["lib/pdf.ts · lib/audit.ts<br/>lib/notifications.ts"]
+        Workflow ~~~ Delegation ~~~ Markdown ~~~ Support
+    end
 
-    RSC --> Session
-    Actions --> Session
-    Routes --> Session
-    Session --> Auth --> Tenant
-    Tenant --> Domain
+    Prisma["<b>Prisma 7</b> — node-postgres driver adapter"]
+    DB[("PostgreSQL · Neon<br/>tenant data · sessions<br/>attachment bytes · audit log")]
+
+    Browser -->|"httpOnly session cookie"| Entry
+    Entry --> Guards
+    Guards --> Domain
+    Guards --> Prisma
     Domain --> Prisma
-    Tenant --> Prisma
     Prisma -->|"pooled, parameterised SQL"| DB
+
+    classDef guard fill:#eef2ff,stroke:#4f46e5,stroke-width:1.5px
+    classDef store fill:#f6f7f9,stroke:#4c5567,stroke-width:1.5px
+    class Session,Auth,Tenant guard
+    class Prisma,DB store
 ```
 
 ### Request path
@@ -255,40 +256,49 @@ the database, always through Prisma's parameterised queries.
 
 ### Entities and relationships
 
+The model is shown as two diagrams rather than one. A single chart covering all
+fourteen tables has to be scaled down so far that the labels stop being readable in
+print, and the two halves are genuinely separate concerns: the tenant and its people,
+then the memo and its workflow.
+
+**Tenant structure — the organization, its people and its configuration**
+
 ```mermaid
 erDiagram
-    Organization ||--o{ Department : has
-    Organization ||--o{ User : has
-    Organization ||--o{ MemoCategory : defines
-    Organization ||--o{ WorkflowTemplate : defines
-    Organization ||--o{ Memo : owns
-    Organization ||--o{ Attachment : owns
-    Organization ||--o{ Notification : owns
-    Organization ||--o{ AuditLog : records
-    Organization ||--o{ Delegation : scopes
-
-    Department ||--o{ User : contains
-    Department ||--o{ Memo : categorises
-
-    User ||--o{ Session : "signs in with"
-    User ||--o{ PasswordResetToken : requests
-    User ||--o{ Memo : authors
-    User ||--o{ WorkflowStep : "is assigned"
-    User ||--o{ Comment : writes
-    User ||--o{ Attachment : uploads
-    User ||--o{ Notification : receives
-    User ||--o{ Delegation : delegates
-
+    Organization ||--o{ Department : "has"
+    Organization ||--o{ User : "has"
+    Organization ||--o{ MemoCategory : "defines"
+    Organization ||--o{ WorkflowTemplate : "defines"
+    Organization ||--o{ AuditLog : "records"
     WorkflowTemplate ||--o{ WorkflowTemplateStep : "orders"
+    Department ||--o{ User : "contains"
+    User ||--o{ Session : "signs in with"
+    User ||--o{ PasswordResetToken : "requests"
+    User ||--o{ Notification : "receives"
+    User ||--o{ Delegation : "delegates"
+```
 
+**Memo structure — the document, its workflow and its history**
+
+```mermaid
+erDiagram
+    Organization ||--o{ Memo : "owns"
+    User ||--o{ Memo : "authors"
+    Department ||--o{ Memo : "categorises"
+    MemoCategory ||--o{ Memo : "classifies"
     Memo ||--o{ WorkflowStep : "routes through"
-    Memo ||--o{ Comment : accumulates
-    Memo ||--o{ Attachment : carries
     Memo ||--o{ MemoVersion : "is revised into"
-    Memo }o--|| MemoCategory : "is classified as"
-
+    Memo ||--o{ Comment : "accumulates"
+    Memo ||--o{ Attachment : "carries"
+    User ||--o{ WorkflowStep : "is assigned"
+    User ||--o{ Comment : "writes"
+    User ||--o{ Attachment : "uploads"
     WorkflowStep ||--o{ Comment : "may carry"
 ```
+
+Every table on the left of an `Organization` relationship carries an `organizationId`
+column. That is what makes the tenant filter described below structural rather than a
+convention.
 
 ### Key tables
 
@@ -373,8 +383,6 @@ stateDiagram-v2
     DRAFT --> PENDING_REVIEW: submit (first step is a review)
 
     PENDING_REVIEW --> PENDING_APPROVAL: review completed, next step approves
-    PENDING_REVIEW --> PENDING_REVIEW: review completed, next step reviews
-    PENDING_APPROVAL --> PENDING_APPROVAL: approved, more approvals remain
     PENDING_APPROVAL --> PENDING_REVIEW: approved, next step reviews
 
     PENDING_APPROVAL --> APPROVED: final participant approves
@@ -394,6 +402,11 @@ stateDiagram-v2
     REJECTED --> [*]
     CANCELLED --> [*]
 ```
+
+A memo also stays in the same state when it advances between two steps of the same
+kind — one approval followed by another, or one review followed by another. Those
+self-transitions are left off the diagram to keep it readable; the memo's
+`currentPosition` moves on while its status is unchanged.
 
 ### How sequence is enforced
 

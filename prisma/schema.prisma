@@ -1,0 +1,416 @@
+// Inter-Office Memo Management System — CSE226
+// Multi-tenant schema. Every tenant-scoped table carries organizationId and is
+// always reached through the guarded helpers in lib/tenant.ts, which inject the
+// organization id taken from the server-side session.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+// Prisma 7 keeps connection URLs out of the schema. The migration URL lives in
+// prisma.config.ts; the running app supplies its own pooled connection through
+// the node-postgres driver adapter in lib/db.ts.
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------- enums
+
+enum Role {
+  ORG_ADMIN
+  USER
+}
+
+enum Priority {
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum MemoStatus {
+  DRAFT
+  SUBMITTED
+  PENDING_REVIEW
+  PENDING_APPROVAL
+  CHANGES_REQUESTED
+  REJECTED
+  APPROVED
+  CANCELLED
+}
+
+/// What the participant at a workflow position is being asked to do.
+enum StepType {
+  REVIEW // reads and completes review, may comment, cannot block
+  APPROVAL // must explicitly approve or reject
+}
+
+enum StepStatus {
+  PENDING // not yet reached
+  ACTIVE // this participant has the turn
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+  REVIEWED
+  SKIPPED // workflow terminated before reaching this step
+}
+
+enum CommentType {
+  GENERAL
+  APPROVAL
+  REJECTION
+  CHANGE_REQUEST
+}
+
+enum NotificationType {
+  ACTION_REQUIRED
+  MEMO_APPROVED
+  MEMO_REJECTED
+  CHANGES_REQUESTED
+  COMMENT_ADDED
+  MEMO_RESUBMITTED
+  WORKFLOW_COMPLETED
+  WORKFLOW_ASSIGNED
+}
+
+// ---------------------------------------------------------------- tenancy
+
+model Organization {
+  id           String   @id @default(cuid())
+  name         String
+  /// Short tenant identifier, also used as the memo-number prefix, e.g. "NSU".
+  slug         String   @unique
+  logoData     Bytes?
+  logoMime     String?
+  contactEmail String?
+  contactPhone String?
+  address      String?
+  /// Per-org running counter used to generate memo reference numbers.
+  memoSequence Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  departments       Department[]
+  users             User[]
+  categories        MemoCategory[]
+  memos             Memo[]
+  workflowTemplates WorkflowTemplate[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+  delegations       Delegation[]
+  attachments       Attachment[]
+}
+
+model Department {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  users        User[]
+  memos        Memo[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model User {
+  id             String    @id @default(cuid())
+  organizationId String
+  email          String    @unique
+  passwordHash   String
+  name           String
+  designation    String?
+  departmentId   String?
+  role           Role      @default(USER)
+  isActive       Boolean   @default(true)
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  sessions            Session[]
+  resetTokens         PasswordResetToken[]
+  authoredMemos       Memo[]               @relation("MemoAuthor")
+  finalApprovedMemos  Memo[]               @relation("MemoFinalApprover")
+  workflowSteps       WorkflowStep[]       @relation("StepAssignee")
+  actedSteps          WorkflowStep[]       @relation("StepActor")
+  comments            Comment[]            @relation("CommentAuthor")
+  commentsOnBehalfOf  Comment[]            @relation("CommentOnBehalfOf")
+  uploads             Attachment[]
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+  memoVersions        MemoVersion[]
+  delegationsGiven    Delegation[]         @relation("Delegator")
+  delegationsReceived Delegation[]         @relation("Delegate")
+
+  @@index([organizationId])
+  @@index([departmentId])
+}
+
+// ---------------------------------------------------------------- auth
+
+model Session {
+  id        String   @id @default(cuid())
+  /// SHA-256 of the opaque cookie token. The raw token is never stored.
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  ipAddress String?
+  userAgent String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------- org config
+
+model MemoCategory {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memos        Memo[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model WorkflowTemplate {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  steps        WorkflowTemplateStep[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model WorkflowTemplateStep {
+  id         String   @id @default(cuid())
+  templateId String
+  position   Int
+  /// Role label for the position, e.g. "Department Head", "Finance Manager".
+  label      String
+  stepType   StepType @default(APPROVAL)
+
+  template WorkflowTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, position])
+  @@index([templateId])
+}
+
+// ---------------------------------------------------------------- memos
+
+model Memo {
+  id             String     @id @default(cuid())
+  organizationId String
+  memoNumber     String
+  subject        String
+  /// Markdown source. Rendered through the escaping renderer in lib/markdown.ts.
+  body           String
+  authorId       String
+  departmentId   String?
+  categoryId     String?
+  priority       Priority   @default(NORMAL)
+  status         MemoStatus @default(DRAFT)
+  /// Position of the workflow step awaiting action; null when not in flight.
+  currentPosition Int?
+  versionNumber   Int       @default(1)
+  submissionCount Int       @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  submittedAt     DateTime?
+  completedAt     DateTime?
+  lastActivityAt  DateTime  @default(now())
+  finalApproverId String?
+
+  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  author        User          @relation("MemoAuthor", fields: [authorId], references: [id])
+  department    Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  category      MemoCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  finalApprover User?         @relation("MemoFinalApprover", fields: [finalApproverId], references: [id], onDelete: SetNull)
+
+  workflowSteps WorkflowStep[]
+  comments      Comment[]
+  attachments   Attachment[]
+  versions      MemoVersion[]
+  notifications Notification[]
+
+  @@unique([organizationId, memoNumber])
+  @@index([organizationId, status])
+  @@index([organizationId, authorId])
+  @@index([organizationId, departmentId])
+  @@index([organizationId, categoryId])
+}
+
+model MemoVersion {
+  id            String @id @default(cuid())
+  memoId        String
+  versionNumber Int
+  subject       String
+  body          String
+  editedById    String
+  /// Which submission round this version was sent into; 0 means never submitted.
+  submissionNumber Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  memo     Memo @relation(fields: [memoId], references: [id], onDelete: Cascade)
+  editedBy User @relation(fields: [editedById], references: [id])
+
+  @@unique([memoId, versionNumber])
+  @@index([memoId])
+}
+
+model WorkflowStep {
+  id         String     @id @default(cuid())
+  memoId     String
+  position   Int
+  assigneeId String
+  /// Label carried over from the workflow template, when one was used.
+  label      String?
+  stepType   StepType   @default(APPROVAL)
+  status     StepStatus @default(PENDING)
+  comment    String?
+  actedAt    DateTime?
+  /// Set when a delegate acted in place of the assignee, per section 16.
+  actedById  String?
+  createdAt  DateTime   @default(now())
+
+  memo     Memo      @relation(fields: [memoId], references: [id], onDelete: Cascade)
+  assignee User      @relation("StepAssignee", fields: [assigneeId], references: [id])
+  actedBy  User?     @relation("StepActor", fields: [actedById], references: [id], onDelete: SetNull)
+  comments Comment[]
+
+  @@unique([memoId, position])
+  @@index([memoId])
+  @@index([assigneeId, status])
+}
+
+model Comment {
+  id       String      @id @default(cuid())
+  memoId   String
+  authorId String
+  stepId   String?
+  body     String
+  type     CommentType @default(GENERAL)
+  /// Set when a delegate commented on behalf of another user, per section 16.
+  onBehalfOfId String?
+  createdAt    DateTime @default(now())
+
+  memo       Memo          @relation(fields: [memoId], references: [id], onDelete: Cascade)
+  author     User          @relation("CommentAuthor", fields: [authorId], references: [id])
+  onBehalfOf User?         @relation("CommentOnBehalfOf", fields: [onBehalfOfId], references: [id], onDelete: SetNull)
+  step       WorkflowStep? @relation(fields: [stepId], references: [id], onDelete: SetNull)
+
+  @@index([memoId])
+}
+
+model Attachment {
+  id             String   @id @default(cuid())
+  organizationId String
+  memoId         String
+  filename       String
+  mimeType       String
+  size           Int
+  /// Stored in-database as bytea so every download passes an authorisation check.
+  data           Bytes
+  uploadedById   String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memo         Memo         @relation(fields: [memoId], references: [id], onDelete: Cascade)
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id])
+
+  @@index([memoId])
+  @@index([organizationId])
+}
+
+// ---------------------------------------------------------------- support
+
+model Notification {
+  id             String           @id @default(cuid())
+  organizationId String
+  userId         String
+  type           NotificationType
+  title          String
+  message        String
+  memoId         String?
+  isRead         Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memo         Memo?        @relation(fields: [memoId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([organizationId])
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String?
+  userId         String?
+  eventType      String
+  entityType     String?
+  entityId       String?
+  description    String
+  ipAddress      String?
+  createdAt      DateTime @default(now())
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([userId])
+}
+
+model Delegation {
+  id             String   @id @default(cuid())
+  organizationId String
+  delegatorId    String
+  delegateId     String
+  startDate      DateTime
+  endDate        DateTime
+  reason         String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  delegator    User         @relation("Delegator", fields: [delegatorId], references: [id], onDelete: Cascade)
+  delegate     User         @relation("Delegate", fields: [delegateId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([delegateId, isActive])
+  @@index([delegatorId])
+}

@@ -54,3 +54,6 @@ tsconfig.tsbuildinfo
 
 .vercel
 .env*
+
+# built submission artefacts (the ZIP is generated from git itself)
+/submission

@@ -13,9 +13,12 @@
 
 | Item | Link |
 | --- | --- |
-| **Live system** | `[Insert deployed URL]` |
+| **Live system** | **<https://memoflow-eta.vercel.app>** |
 | **Source code ZIP** | `[Insert ZIP URL]` |
 | **AI prompt/response history** | `[Insert AI history URL]` |
+
+The live system is deployed on Vercel over HTTPS and is publicly reachable with no
+sign-in wall in front of it. Sign in with any demonstration account below.
 
 **Installation instructions:** `README.md` in the source archive, section "Installation".
 An evaluator can go from a fresh clone to a running, seeded application with four

@@ -21,6 +21,10 @@ Every decision, comment, revision and file is recorded permanently.
 
 ---
 
+## Live deployment
+
+**<https://memoflow-eta.vercel.app>**
+
 ## Demonstration accounts
 
 The seeded database contains two organizations. **Every account uses the password

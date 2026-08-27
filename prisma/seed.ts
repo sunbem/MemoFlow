@@ -57,13 +57,66 @@ const now = Date.now();
 const daysAgo = (days: number, hours = 0) =>
   new Date(now - days * 86_400_000 - hours * 3_600_000);
 
+/**
+ * Removes the demonstration organizations so the script can be run repeatedly.
+ *
+ * Deleting the Organization row alone is not enough. `WorkflowStep.assignee`
+ * and a few other relations are deliberately `Restrict` rather than `Cascade`,
+ * so that removing a user can never quietly erase the workflow history they
+ * took part in. That protection also blocks the cascade from Organization, so
+ * the dependent rows are removed here in explicit dependency order.
+ *
+ * Only the named organizations are touched; anything else in the database is
+ * left alone.
+ */
+async function resetOrganizations(slugs: string[]): Promise<void> {
+  const organizations = await prisma.organization.findMany({
+    where: { slug: { in: slugs } },
+    select: { id: true, slug: true },
+  });
+  if (organizations.length === 0) return;
+
+  const organizationIds = organizations.map((o) => o.id);
+  const users = await prisma.user.findMany({
+    where: { organizationId: { in: organizationIds } },
+    select: { id: true },
+  });
+  const userIds = users.map((u) => u.id);
+  const orgFilter = { where: { organizationId: { in: organizationIds } } };
+  const userFilter = { where: { userId: { in: userIds } } };
+
+  // Leaves first, roots last.
+  await prisma.auditLog.deleteMany(orgFilter);
+  await prisma.notification.deleteMany(orgFilter);
+  await prisma.delegation.deleteMany(orgFilter);
+  await prisma.session.deleteMany(userFilter);
+  await prisma.passwordResetToken.deleteMany(userFilter);
+
+  await prisma.comment.deleteMany({ where: { memo: { organizationId: { in: organizationIds } } } });
+  await prisma.memoVersion.deleteMany({ where: { memo: { organizationId: { in: organizationIds } } } });
+  await prisma.workflowStep.deleteMany({ where: { memo: { organizationId: { in: organizationIds } } } });
+  await prisma.attachment.deleteMany(orgFilter);
+  await prisma.memo.deleteMany(orgFilter);
+
+  await prisma.workflowTemplateStep.deleteMany({
+    where: { template: { organizationId: { in: organizationIds } } },
+  });
+  await prisma.workflowTemplate.deleteMany(orgFilter);
+  await prisma.memoCategory.deleteMany(orgFilter);
+
+  await prisma.user.deleteMany({ where: { organizationId: { in: organizationIds } } });
+  await prisma.department.deleteMany(orgFilter);
+  await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
+
+  console.log(`Removed existing demonstration data for: ${organizations.map((o) => o.slug).join(", ")}`);
+}
+
 async function main() {
   console.log("Seeding demonstration data…");
 
   const passwordHash = await hashPassword(DEMO_PASSWORD);
 
-  // Start clean so the script can be re-run. Cascades remove everything below.
-  await prisma.organization.deleteMany({ where: { slug: { in: ["NSU", "ACME"] } } });
+  await resetOrganizations(["NSU", "ACME"]);
 
   // ================================================================ tenant 1
   const nsu = await prisma.organization.create({

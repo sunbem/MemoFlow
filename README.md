@@ -3,6 +3,7 @@
 A multi-tenant web application for managing internal organizational memos through
 sequential review and approval workflows.
 
+**Student:** Sunbeam Hasan Shrabon
 **Course:** CSE226 — Foundations of Vibe Coding
 **Institution:** North South University, Department of Electrical and Computer Engineering
 **Semester:** Summer 2026

@@ -31,7 +31,7 @@ function flag(name: string): string | undefined {
   return index >= 0 ? args[index + 1] : undefined;
 }
 
-const STUDENT_NAME = flag("student") ?? "Sazu";
+const STUDENT_NAME = flag("student") ?? "Sunbeam Hasan Shrabon";
 const COURSE = "CSE226 — Foundations of Vibe Coding, North South University";
 const MAX_TOOL_INPUT = Number(flag("max-input") ?? 4000);
 const MAX_TOOL_RESULT = Number(flag("max-result") ?? 1500);

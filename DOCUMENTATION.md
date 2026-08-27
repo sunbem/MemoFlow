@@ -2,6 +2,7 @@
 
 ## Inter-Office Memo Management System ("MemoFlow")
 
+**Student:** Sunbeam Hasan Shrabon
 **Course:** CSE226 — Foundations of Vibe Coding
 **Department:** Electrical and Computer Engineering
 **Institution:** North South University
@@ -566,7 +567,8 @@ where the keyword is passed as a bound parameter to a case-insensitive `contains
 ### Tool used
 
 **Claude Code** (Anthropic), running Claude Opus 5, in the Claude Desktop application on
-Windows 11. It was the only AI tool used. The complete, unedited prompt and response
+Windows 11. It was the only AI tool used. The interaction history is that of
+Sunbeam Hasan Shrabon. The complete, unedited prompt and response
 history is linked in section 26.10.
 
 ### How requirements were communicated
